@@ -693,14 +693,16 @@ impl SettingsPanel {
                                 .child(
                                     div()
                                         .text_size(fs(12.))
-                                        .font_weight(FontWeight::BOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_1)
                                         .child(I18nKey::SettingMaxItems.text()),
                                 )
                                 .child(
                                     div()
-                                        .text_size(fs(10.))
-                                        .text_color(text_3)
+                                        .text_size(fs(11.))
+                                        .line_height(fs(16.))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(self.theme.settings_description)
                                         .child(I18nKey::DescMaxItems.text()),
                                 ),
                         )
@@ -808,14 +810,16 @@ impl SettingsPanel {
                                 .child(
                                     div()
                                         .text_size(fs(12.))
-                                        .font_weight(FontWeight::BOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_1)
                                         .child(I18nKey::SettingRetentionDays.text()),
                                 )
                                 .child(
                                     div()
-                                        .text_size(fs(10.))
-                                        .text_color(text_3)
+                                        .text_size(fs(11.))
+                                        .line_height(fs(16.))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(self.theme.settings_description)
                                         .child(I18nKey::DescRetentionDays.text()),
                                 ),
                         )
@@ -908,8 +912,10 @@ impl SettingsPanel {
                     div()
                         .px(px(14.))
                         .pb(px(10.))
-                        .text_size(fs(10.))
-                        .text_color(text_3)
+                        .text_size(fs(11.))
+                        .line_height(fs(16.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(self.theme.settings_description)
                         .child(I18nKey::DescRetentionExempt.text()),
                 )
         }
@@ -947,14 +953,16 @@ impl SettingsPanel {
                         .child(
                             div()
                                 .text_size(fs(12.))
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_1)
                                 .child(I18nKey::SettingCleanup.text()),
                         )
                         .child(
                             div()
-                                .text_size(fs(10.))
-                                .text_color(text_3)
+                                .text_size(fs(11.))
+                                .line_height(fs(16.))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(self.theme.settings_description)
                                 .child(I18nKey::DescCleanup.text()),
                         ),
                 )
@@ -1080,7 +1088,7 @@ impl SettingsPanel {
                                         let btn_text =
                                             if selected { rgb(0xffffff) } else { text_2 };
                                         let btn_weight = if selected {
-                                            FontWeight::BOLD
+                                            FontWeight::MEDIUM
                                         } else {
                                             FontWeight::default()
                                         };
@@ -1189,12 +1197,12 @@ impl SettingsPanel {
 
             let divider = self.theme.divider;
             let text_1 = self.theme.text_1;
-            let text_3 = self.theme.text_3;
             let danger = self.theme.danger;
 
             div()
-                .h(px(58.))
+                .min_h(px(58.))
                 .px(px(14.))
+                .py(px(8.))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1211,14 +1219,16 @@ impl SettingsPanel {
                         .child(
                             div()
                                 .text_size(fs(12.))
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_1)
                                 .child(I18nKey::SettingClearData.text()),
                         )
                         .child(
                             div()
-                                .text_size(fs(10.))
-                                .text_color(text_3)
+                                .text_size(fs(11.))
+                                .line_height(fs(16.))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(self.theme.settings_description)
                                 .child(I18nKey::DescClearData.text()),
                         ),
                 )
@@ -1621,14 +1631,16 @@ impl SettingsPanel {
                             .child(
                                 div()
                                     .text_size(fs(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_1)
                                     .child(I18nKey::StoragePortable.text()),
                             )
                             .child(
                                 div()
-                                    .text_size(fs(10.))
-                                    .text_color(text_3)
+                                    .text_size(fs(11.))
+                                    .line_height(fs(16.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(self.theme.settings_description)
                                     .child(dialog.portable_path.clone()),
                             )
                     })
@@ -1662,14 +1674,16 @@ impl SettingsPanel {
                             .child(
                                 div()
                                     .text_size(fs(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_1)
                                     .child(I18nKey::SystemDefault.text()),
                             )
                             .child(
                                 div()
-                                    .text_size(fs(10.))
-                                    .text_color(text_3)
+                                    .text_size(fs(11.))
+                                    .line_height(fs(16.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(self.theme.settings_description)
                                     .child(dialog.system_path.clone()),
                             )
                     })

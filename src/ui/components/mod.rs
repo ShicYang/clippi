@@ -2,6 +2,7 @@
 //! Each component is a self-contained widget that can be dropped into any view.
 
 pub mod app_list_dialog;
+pub mod clipboard_scrollbar;
 pub mod confirm_dialog;
 pub mod modal_overlay;
 pub mod reorder;

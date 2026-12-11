@@ -799,7 +799,7 @@ impl QuickPasteView {
                 let remote_host = RichData::from_json(&item.rich_data).remote_host;
                 let is_image =
                     item.content_type == ContentType::Image && !item.image_path.is_empty();
-                // Use the shared 310px thumbnail when available; otherwise the
+                // Use the shared thumbnail when available; otherwise the
                 // async thumbnail job is started and a placeholder is shown.
                 // Never fall back to the full-size original.
                 let preview_img_path = if is_image && remote_host.is_none() {

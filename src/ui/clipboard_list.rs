@@ -9,10 +9,10 @@ use std::{cell::Cell, collections::HashSet, rc::Rc};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_component::input::InputState;
-use gpui_component::scroll::{Scrollbar, ScrollbarShow};
 use gpui_component::v_virtual_list;
 use gpui_component::VirtualListScrollHandle;
 
+use crate::core::frontend::{CLIPBOARD_CONTENT_INSET, CLIPBOARD_SCROLLBAR_WIDTH};
 use crate::core::i18n_keys::I18nKey;
 use crate::core::types::{
     ClipboardItem, ContentType, FileData, HotkeyPasteFormat, PendingImageView,
@@ -20,6 +20,7 @@ use crate::core::types::{
 use crate::state::app::AppState;
 
 use super::clipboard_card::{estimate_card_height, ClipboardCard, CARD_TOOLBAR_HEIGHT};
+use super::components::clipboard_scrollbar::clipboard_scrollbar;
 use super::components::reorder::DragAutoScroll;
 use super::font::sx;
 use super::hover_toolbar::ToolbarBounds;
@@ -29,7 +30,6 @@ use super::theme::ClippiTheme;
 
 const CLIPBOARD_ROW_VERTICAL_SPACE: f32 = 12.0;
 const CLIPBOARD_BOTTOM_SCROLL_INSET: f32 = 36.0;
-const CLIPBOARD_SCROLLBAR_WIDTH: f32 = 16.0;
 const TAG_PICKER_WIDTH: f32 = 304.0;
 const TAG_PICKER_CARD_ANCHOR_Y: f32 = 10.0;
 const TAG_PICKER_FALLBACK_X: f32 = 400.0;
@@ -387,6 +387,7 @@ pub struct ClipboardListView {
     /// cached heights are recomputed on the next refresh.
     sizes_font_scale: f32,
     scroll_handle: VirtualListScrollHandle,
+    scrollbar_drag_anchor: Rc<Cell<Option<Pixels>>>,
     focus_handle: FocusHandle,
     selected_ids: Vec<i64>,
     selected_index: Option<usize>,
@@ -464,6 +465,7 @@ impl ClipboardListView {
             card_height_mode,
             sizes_font_scale: crate::ui::font::scale(),
             scroll_handle: VirtualListScrollHandle::new(),
+            scrollbar_drag_anchor: Rc::new(Cell::new(None)),
             focus_handle: cx.focus_handle(),
             selected_ids: Vec::new(),
             selected_index: None,
@@ -1467,7 +1469,8 @@ impl ClipboardListView {
             return TAG_PICKER_FALLBACK_X;
         }
 
-        f32::from(list_bounds.left()) + (f32::from(list_bounds.size.width) - TAG_PICKER_WIDTH) / 2.0
+        let card_width = f32::from(list_bounds.size.width) - CLIPBOARD_CONTENT_INSET;
+        f32::from(list_bounds.left()) + (card_width - TAG_PICKER_WIDTH) / 2.0
     }
 
     fn selected_item_tag_picker_y(&self, selected_index: usize) -> Option<f32> {
@@ -2541,7 +2544,7 @@ fn pointer_hover_index(
         let card = Bounds::new(
             point(viewport.left(), top + px(4.)),
             gpui::size(
-                (viewport.size.width - px(CLIPBOARD_SCROLLBAR_WIDTH)).max(px(0.)),
+                (viewport.size.width - px(CLIPBOARD_CONTENT_INSET)).max(px(0.)),
                 (size.height - px(8.)).max(px(0.)),
             ),
         );
@@ -2602,6 +2605,10 @@ impl Render for ClipboardListView {
         let text_3 = theme.text_3;
 
         let empty_state = items_count == 0;
+        let scrollbar_enabled = !empty_state && self.inline_locked_item_id().is_none();
+        if !scrollbar_enabled {
+            self.scrollbar_drag_anchor.set(None);
+        }
 
         // --- Empty state — render a lightweight static placeholder, completely ---
         // --- avoiding the virtual list subtree so GPUI releases its element cache. ---
@@ -2618,7 +2625,7 @@ impl Render for ClipboardListView {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .px(px(8.))
+                .px(px(CLIPBOARD_CONTENT_INSET))
                 .pt(px(4.))
                 .pb(px(8.))
                 .rounded_b(px(12.))
@@ -2820,7 +2827,7 @@ impl Render for ClipboardListView {
             })
             .pt(px(4.))
             .pb(px(8.))
-            .px(px(8.))
+            .pl(px(CLIPBOARD_CONTENT_INSET))
             .when(empty_state, |el| {
                 el.child(
                     div()
@@ -2868,6 +2875,7 @@ impl Render for ClipboardListView {
                                 let note_input = this.note_input.clone();
                                 let (
                                     show_source_app,
+                                    show_card_icon,
                                     detect_links,
                                     show_original_on_hover,
                                     show_page_title,
@@ -2877,6 +2885,7 @@ impl Render for ClipboardListView {
                                     let state = this.state.read(cx);
                                     (
                                         state.settings.show_source_app,
+                                        state.settings.show_card_icon,
                                         state.settings.auto_detect_links,
                                         state.settings.show_original_on_hover,
                                         state.settings.auto_fetch_url_title,
@@ -2947,6 +2956,7 @@ impl Render for ClipboardListView {
                                                 .w_full()
                                                 .h_full()
                                                 .py(px(4.))
+                                                .pr(px(CLIPBOARD_CONTENT_INSET))
                                                 .on_scroll_wheel({
                                                     let list_for_scroll_lock =
                                                         list_entity.clone();
@@ -3082,6 +3092,7 @@ impl Render for ClipboardListView {
                                                     .toolbar_below(toolbar_below)
                                                     .toolbar_bounds(this.toolbar_bounds.clone())
                                                     .show_source_app(show_source_app)
+                                                    .show_card_icon(show_card_icon)
                                                     .detect_links(detect_links)
                                                     .privacy_types(this.state.read(cx).settings.privacy_protection_types.clone())
                                                     .show_original_on_hover(show_original_on_hover)
@@ -3179,11 +3190,13 @@ impl Render for ClipboardListView {
                             .right(px(0.))
                             .bottom(px(10.))
                             .w(px(CLIPBOARD_SCROLLBAR_WIDTH))
-                            .when(self.inline_locked_item_id().is_none(), |el| {
-                                el.child(
-                                    Scrollbar::vertical(&self.scroll_handle)
-                                        .scrollbar_show(ScrollbarShow::Scrolling),
-                                )
+                            .when(scrollbar_enabled, |el| {
+                                el.child(clipboard_scrollbar(
+                                    self.scroll_handle.as_ref().clone(),
+                                    self.scrollbar_drag_anchor.clone(),
+                                    text_2.into(),
+                                    cx.entity_id(),
+                                ))
                             }),
                     )
             })
@@ -3266,10 +3279,23 @@ mod tests {
     fn pointer_hover_excludes_header_footer_gaps_and_scroll_spacer() {
         let viewport = Bounds::new(point(px(10.), px(100.)), size(px(300.), px(260.)));
         let rows = vec![size(px(300.), px(80.)); 3];
+        assert_eq!(
+            pointer_hover_index(
+                point(px(295.), px(145.)),
+                viewport,
+                px(0.),
+                &rows,
+                2,
+                Some(0),
+                Option::None,
+            ),
+            Some(0)
+        );
         for pointer in [
             point(px(100.), px(90.)),
             point(px(100.), px(365.)),
             point(px(0.), px(145.)),
+            point(px(297.), px(145.)),
             point(px(305.), px(145.)),
             point(px(100.), px(102.)),
             point(px(100.), px(178.)),

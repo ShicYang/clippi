@@ -8,12 +8,8 @@ use crate::core::i18n_keys::I18nKey;
 use crate::services::copy_sound::{preview_sound, SOUND_LIST};
 use crate::ui::components::slider::{SliderDetent, SteppedSlider};
 
-/// Height of the collapsed copy-sound card (header only).
-const SOUND_CARD_COLLAPSED: f32 = 52.0;
-/// Height of the sound slider footer (track band + label band + padding).
-const SOUND_FOOTER_HEIGHT: f32 = 58.0;
-/// Height of the expanded copy-sound card: header + divider + slider footer.
-const SOUND_CARD_EXPANDED: f32 = SOUND_CARD_COLLAPSED + 1.0 + SOUND_FOOTER_HEIGHT;
+/// Track and label bands, plus padding and the top divider.
+const SOUND_FOOTER_HEIGHT: f32 = SteppedSlider::HEIGHT + 12.0 + 1.0;
 
 impl SettingsPanel {
     pub fn render_clipboard_tab(
@@ -34,6 +30,7 @@ impl SettingsPanel {
         let card_height_mode = app.settings.card_height_mode.clone();
         let paste_click_mode = app.settings.paste_click_mode_normalized();
         let show_source_app = app.settings.show_source_app;
+        let show_card_icon = app.settings.show_card_icon;
         let auto_scroll_to_top = app.settings.auto_scroll_to_top;
         let copy_as_plain_text = app.settings.copy_as_plain_text;
         let edit_auto_save = app.settings.edit_auto_save;
@@ -55,7 +52,6 @@ impl SettingsPanel {
         let divider = theme.divider;
         let accent = theme.accent;
         let text_1 = theme.text_1;
-        let text_3 = theme.text_3;
 
         let mut container = div().flex().flex_col().gap(px(14.)).pt(px(8.));
 
@@ -193,6 +189,27 @@ impl SettingsPanel {
             container.child(self.settings_group(I18nKey::GroupSourceApp.text(), source_rows));
 
         let list_rows: Vec<AnyElement> = vec![
+            self.render_toggle_row(
+                I18nKey::SettingShowCardIcon,
+                I18nKey::DescShowCardIconOn,
+                I18nKey::DescShowCardIconOff,
+                show_card_icon,
+                window,
+                cx,
+                |state, this, _window, cx| {
+                    state.update(cx, |s, _cx| {
+                        s.settings.show_card_icon = !s.settings.show_card_icon;
+                        s.settings.save();
+                    });
+                    this.update(cx, |_, cx| {
+                        cx.emit(super::SettingsEvent::ClipboardSettingsChanged {
+                            reload_items: false,
+                            scroll_to_top: false,
+                        });
+                    });
+                },
+            )
+            .into_any_element(),
             self.render_toggle_row(
                 I18nKey::SettingSortCreated,
                 I18nKey::DescSortFirst,
@@ -523,20 +540,12 @@ impl SettingsPanel {
                 .unwrap_or(0);
             let gen = self.copy_sound_anim_gen;
             let key = gen.wrapping_add(if enabled { 1 } else { 0 } << 32);
-            let card_h = Self::transition_f32(
+            let footer_height = Self::transition_f32(
                 window,
                 cx,
-                ("copy-sound-h", key),
-                if enabled {
-                    SOUND_CARD_COLLAPSED
-                } else {
-                    SOUND_CARD_EXPANDED
-                },
-                if enabled {
-                    SOUND_CARD_EXPANDED
-                } else {
-                    SOUND_CARD_COLLAPSED
-                },
+                ("copy-sound-footer-height", key),
+                if enabled { 0.0 } else { SOUND_FOOTER_HEIGHT },
+                if enabled { SOUND_FOOTER_HEIGHT } else { 0.0 },
             );
             let footer_opacity = Self::transition_f32(
                 window,
@@ -554,16 +563,16 @@ impl SettingsPanel {
                 .collect();
 
             div()
-                .h(px(card_h))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
                 // Header: label + toggle
                 .child(
                     div()
-                        .h(px(52.))
+                        .min_h(px(52.))
                         .flex_shrink_0()
                         .px(px(12.))
+                        .py(px(8.))
                         .flex()
                         .items_center()
                         .justify_between()
@@ -581,18 +590,16 @@ impl SettingsPanel {
                                         .text_ellipsis()
                                         .whitespace_nowrap()
                                         .text_size(fs(12.))
-                                        .font_weight(FontWeight::BOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_1)
                                         .child(I18nKey::SettingCopySound.text()),
                                 )
                                 .child(
                                     div()
-                                        .max_w_full()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .text_size(fs(10.))
-                                        .text_color(text_3)
+                                        .text_size(fs(11.))
+                                        .line_height(fs(16.))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(theme.settings_description)
                                         .child(if enabled {
                                             I18nKey::DescCopySoundOn.text()
                                         } else {
@@ -639,36 +646,40 @@ impl SettingsPanel {
                 // six numbered stops and each stop previews its sound.
                 .child(
                     div()
-                        .h(px(SOUND_FOOTER_HEIGHT))
+                        .h(px(footer_height))
                         .flex_shrink_0()
+                        .overflow_hidden()
                         .opacity(footer_opacity)
-                        .border_t(px(1.))
-                        .border_color(divider)
-                        .px(px(14.))
-                        .flex()
-                        .items_center()
                         .child(
-                            SteppedSlider::new("copy-sound-slider", detents)
-                                .value(active_sound)
-                                .show_fill(false)
-                                .badge_labels(true)
-                                .label_inset(14.)
-                                .drag_state(drag)
-                                .colors(colors)
-                                .on_change(move |index, _window, cx| {
-                                    let Some(&(filename, _)) = SOUND_LIST.get(index) else {
-                                        return;
-                                    };
-                                    preview_sound(filename);
-                                    state.update(cx, |s, _cx| {
-                                        s.settings.copy_sound_file = filename.to_string();
-                                        s.settings.save();
-                                    });
-                                    this.update(cx, |_panel, cx| cx.notify());
-                                })
-                                .on_preview(move |_window, cx| {
-                                    this_preview.update(cx, |_panel, cx| cx.notify());
-                                }),
+                            div()
+                                .h(px(SOUND_FOOTER_HEIGHT))
+                                .border_t(px(1.))
+                                .border_color(divider)
+                                .px(px(14.))
+                                .py(px(6.))
+                                .child(
+                                    SteppedSlider::new("copy-sound-slider", detents)
+                                        .value(active_sound)
+                                        .show_fill(false)
+                                        .badge_labels(true)
+                                        .label_inset(14.)
+                                        .drag_state(drag)
+                                        .colors(colors)
+                                        .on_change(move |index, _window, cx| {
+                                            let Some(&(filename, _)) = SOUND_LIST.get(index) else {
+                                                return;
+                                            };
+                                            preview_sound(filename);
+                                            state.update(cx, |s, _cx| {
+                                                s.settings.copy_sound_file = filename.to_string();
+                                                s.settings.save();
+                                            });
+                                            this.update(cx, |_panel, cx| cx.notify());
+                                        })
+                                        .on_preview(move |_window, cx| {
+                                            this_preview.update(cx, |_panel, cx| cx.notify());
+                                        }),
+                                ),
                         ),
                 )
         }

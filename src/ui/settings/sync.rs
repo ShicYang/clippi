@@ -71,7 +71,7 @@ impl SettingsPanel {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(fs(12.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(text_1)
                             .child(I18nKey::SyncTabTitle.text()),
                     )
@@ -111,7 +111,7 @@ impl SettingsPanel {
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .text_size(fs(12.))
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(text_1)
                                 .child(I18nKey::SyncFavoritesOnly.text()),
                         )
@@ -161,7 +161,7 @@ impl SettingsPanel {
                                         .text_ellipsis()
                                         .whitespace_nowrap()
                                         .text_size(fs(12.))
-                                        .font_weight(FontWeight::BOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(text_1)
                                         .child(I18nKey::SyncIncludeImages.text()),
                                 )
@@ -202,7 +202,7 @@ impl SettingsPanel {
                                             .text_ellipsis()
                                             .whitespace_nowrap()
                                             .text_size(fs(12.))
-                                            .font_weight(FontWeight::BOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_1)
                                             .child(I18nKey::SyncCompressImages.text()),
                                     )
@@ -252,15 +252,17 @@ impl SettingsPanel {
                             .child(
                                 div()
                                     .text_size(fs(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_1)
                                     .child(I18nKey::TransferStation.text()),
                             )
                             .when(enabled_backend_count == 0, |row| {
                                 row.child(
                                     div()
-                                        .text_size(fs(10.))
-                                        .text_color(text_2)
+                                        .text_size(fs(11.))
+                                        .line_height(fs(16.))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(self.theme.settings_description)
                                         .child(I18nKey::TransferNoBackend.text()),
                                 )
                             }),
@@ -314,6 +316,11 @@ impl SettingsPanel {
                                 .rounded(px(6.))
                                 .bg(if selected { accent } else { rgba(0x00000000) })
                                 .text_size(fs(10.))
+                                .font_weight(if selected {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
                                 .text_color(if selected { rgb(0xffffff) } else { text_2 })
                                 .flex()
                                 .items_center()
@@ -398,7 +405,7 @@ impl SettingsPanel {
                                 div()
                                     .flex_shrink_0()
                                     .text_size(fs(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(text_1)
                                     .child(I18nKey::ConfigSyncTitle.text()),
                             )
@@ -408,8 +415,10 @@ impl SettingsPanel {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
-                                    .text_size(fs(10.))
-                                    .text_color(text_2)
+                                    .text_size(fs(11.))
+                                    .line_height(fs(16.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(self.theme.settings_description)
                                     .child(I18nKey::ConfigSyncDesc.text()),
                             ),
                     )
@@ -861,7 +870,7 @@ impl SettingsPanel {
                                             .text_ellipsis()
                                             .whitespace_nowrap()
                                             .text_size(fs(12.))
-                                            .font_weight(FontWeight::BOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(text_1)
                                             .child(backend.config.name.clone()),
                                     ),

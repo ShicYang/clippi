@@ -3,9 +3,9 @@
 //! Matches the original Slint ClipboardList.slint card design:
 //! - 10px border-radius, surface bg, 1px border, drop shadow
 //! - Content type icon area (left, 36-38px) + content area (right, flex)
-//! - Fav indicator bar (left edge, 3px, fav-color, scales with card height)
+//! - Favorite icon in the bottom info row
 //! - Selection badge (top-left, 12x12, accent bg)
-//! - Bottom info row: tag pills + time label (9px font, 18px pills)
+//! - Bottom info row: plain time and size text with optional tags and status marks
 //! - Dynamic height: 68/96/128px based on content type and card-height-mode
 
 use gpui_transitions::WindowUseTransition;
@@ -18,9 +18,10 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_component::input::{Input, InputState};
 use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::tooltip::Tooltip;
 
 use crate::core::color::detect_color;
-use crate::core::frontend::PANEL_OFFSET_X;
+use crate::core::frontend::{CLIPBOARD_CONTENT_INSET, PANEL_OFFSET_X};
 use crate::core::html_text;
 use crate::core::i18n_keys::I18nKey;
 use crate::core::rtf_text;
@@ -53,11 +54,13 @@ const INFO_PILL_FONT_SIZE: f32 = 9.0;
 const INFO_PILL_GAP: f32 = 4.0;
 const INFO_PILL_BORDER_WIDTH: f32 = 1.0;
 const INFO_PILL_PADDING_X: f32 = 5.0;
+const FAVORITE_MARK_WIDTH: f32 = 14.0;
+const SOURCE_NAME_MAX_WIDTH: f32 = 88.0;
+const SOURCE_ICON_WIDTH: f32 = 12.0;
 const HOTKEY_PILL_ICON_WIDTH: f32 = 9.0;
 const HOTKEY_PILL_ICON_GAP: f32 = 3.0;
-const TIME_PILL_PADDING_X: f32 = 7.0;
+const INFO_TEXT_FONT_SIZE: f32 = 10.0;
 const PANEL_BORDER_WIDTH: f32 = 1.0;
-const LIST_PADDING_X: f32 = 8.0;
 const CARD_PADDING_X: f32 = 10.0;
 const CARD_ICON_WIDTH: f32 = 36.0;
 const CARD_CONTENT_GAP: f32 = 10.0;
@@ -88,14 +91,20 @@ fn finish_icon_cache_job(key: &str) {
         .retain(|job| job != key);
 }
 
-fn info_pill_width(text: &str, padding_x: f32, window: &Window) -> f32 {
+fn info_text_width(text: &str, font_size: f32, window: &Window) -> f32 {
     let text: SharedString = text.to_owned().into();
     let run = window.text_style().to_run(text.len());
     let line = window
         .text_system()
-        .shape_line(text, px(INFO_PILL_FONT_SIZE), &[run], None);
+        .shape_line(text, px(font_size), &[run], None);
 
-    f32::from(line.width).ceil() + padding_x * 2.0 + INFO_PILL_BORDER_WIDTH * 2.0
+    f32::from(line.width).ceil()
+}
+
+fn info_pill_width(text: &str, padding_x: f32, window: &Window) -> f32 {
+    info_text_width(text, INFO_PILL_FONT_SIZE, window)
+        + padding_x * 2.0
+        + INFO_PILL_BORDER_WIDTH * 2.0
 }
 
 fn hotkey_pill_width(hotkey: &str, window: &Window) -> f32 {
@@ -142,13 +151,155 @@ fn visible_tag_count(
 /// be compared against the design-unit pill widths from `info_pill_width`.
 /// The outer (window/sidebar) chrome does not zoom, so the real viewport slice
 /// is converted back to design units by dividing out the scale.
-fn info_row_available_width(window: &Window) -> f32 {
+fn info_row_available_width(window: &Window, leading_width: f32) -> f32 {
     let card_width_real = f32::from(window.viewport_size().width)
         - PANEL_OFFSET_X
         - PANEL_BORDER_WIDTH * 2.0
-        - LIST_PADDING_X * 2.0;
-    let content_left = CARD_PADDING_X + CARD_ICON_WIDTH + CARD_CONTENT_GAP;
-    (card_width_real / scale() - content_left - CARD_PADDING_X).max(0.0)
+        - CLIPBOARD_CONTENT_INSET * 2.0;
+    (card_width_real / scale() - CARD_PADDING_X * 2.0 - leading_width).max(0.0)
+}
+
+fn plain_text_preview(
+    text: String,
+    terms: Vec<String>,
+    color: Rgba,
+    highlight_bg: Rgba,
+    highlight_text: Rgba,
+) -> impl IntoElement {
+    const MAX_CHARS: usize = 300;
+    let (start, end) = search_highlight::focused_window_byte_range(&text, &terms, MAX_CHARS);
+    let has_more = end < text.len();
+    let mut preview = text[start..end].replace("\r\n", "\n");
+    if start > 0 {
+        preview.insert(0, '…');
+    }
+
+    let font_size = sc(13.);
+    let line_height = sc(18.);
+    canvas(
+        move |bounds, window, _cx| {
+            let max_lines = (f32::from(bounds.size.height) / f32::from(line_height)) as usize;
+            let width = bounds.size.width;
+            if max_lines == 0 || width <= px(0.) {
+                return None;
+            }
+
+            let font = window.text_style().font();
+            let runs = |text: &str| {
+                crate::core::search::highlight_segments(text, &terms)
+                    .into_iter()
+                    .map(|segment| TextRun {
+                        len: segment.text.len(),
+                        font: font.clone(),
+                        color: if segment.highlighted {
+                            highlight_text
+                        } else {
+                            color
+                        }
+                        .into(),
+                        background_color: segment.highlighted.then(|| highlight_bg.into()),
+                        underline: None,
+                        strikethrough: None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let text_system = window.text_system();
+            let lines = text_system
+                .shape_text(
+                    preview.clone().into(),
+                    font_size,
+                    &runs(&preview),
+                    Some(width),
+                    None,
+                )
+                .ok()?;
+            let mut visible_rows = 0;
+            let mut suffix = None;
+
+            for (index, line) in lines.iter().enumerate() {
+                let row_count = line.wrap_boundaries.len() + 1;
+                let rows_left = max_lines - visible_rows;
+                let more_paragraphs = index + 1 < lines.len();
+                let wraps_past_card =
+                    row_count > rows_left || (row_count == rows_left && more_paragraphs);
+                if wraps_past_card || (!more_paragraphs && has_more) {
+                    let last_row = rows_left.min(row_count) - 1;
+                    let byte_index = |row: usize| {
+                        line.wrap_boundaries
+                            .get(row)
+                            .map_or(line.len(), |boundary| {
+                                line.unwrapped_layout.runs[boundary.run_ix].glyphs
+                                    [boundary.glyph_ix]
+                                    .index
+                            })
+                    };
+                    let start = if last_row == 0 {
+                        0
+                    } else {
+                        byte_index(last_row - 1)
+                    };
+                    let end = byte_index(last_row);
+                    let mut tail = line.text.get(start..end).unwrap_or_default().trim_end();
+                    let ellipsis = loop {
+                        let candidate = format!("{tail}…");
+                        let shaped = text_system.shape_line(
+                            candidate.clone().into(),
+                            font_size,
+                            &runs(&candidate),
+                            None,
+                        );
+                        if shaped.width <= width || tail.is_empty() {
+                            break shaped;
+                        }
+                        tail = &tail[..tail.char_indices().next_back().unwrap().0];
+                    };
+                    suffix = Some((visible_rows + last_row, ellipsis));
+                    break;
+                }
+                visible_rows += row_count;
+            }
+
+            Some((lines, suffix))
+        },
+        move |bounds, preview, window, cx| {
+            let Some((lines, suffix)) = preview else {
+                return;
+            };
+            let mut origin = bounds.origin;
+            let mut text_bounds = bounds;
+            if let Some((row, _)) = &suffix {
+                text_bounds.size.height = line_height * *row;
+            }
+            window.with_content_mask(
+                Some(ContentMask {
+                    bounds: text_bounds,
+                }),
+                |window| {
+                    for line in lines {
+                        if origin.y >= text_bounds.bottom() {
+                            break;
+                        }
+                        let _ = line.paint_background(
+                            origin,
+                            line_height,
+                            TextAlign::Left,
+                            None,
+                            window,
+                            cx,
+                        );
+                        let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
+                        origin.y += line.size(line_height).height;
+                    }
+                },
+            );
+            if let Some((row, line)) = suffix {
+                let origin = bounds.origin + point(px(0.), line_height * row);
+                let _ = line.paint_background(origin, line_height, window, cx);
+                let _ = line.paint(origin, line_height, window, cx);
+            }
+        },
+    )
+    .size_full()
 }
 
 #[cfg(test)]
@@ -801,7 +952,7 @@ fn source_icon_path(item: &ClipboardItem) -> Option<std::path::PathBuf> {
 /// generation (returns `None` until the thumbnail is ready).
 ///
 /// Shared by the main list and Quick Paste so both views use the same
-/// 310px thumbnail strategy instead of loading full-size originals.
+/// cached thumbnails instead of loading full-size originals.
 pub(crate) fn image_preview_path(item: &ClipboardItem) -> Option<std::path::PathBuf> {
     if let Some(thumb) = crate::platform::clipboard::image_thumbnail_path(item.content_hash) {
         return Some(thumb);
@@ -809,7 +960,7 @@ pub(crate) fn image_preview_path(item: &ClipboardItem) -> Option<std::path::Path
     if !item.image_path.is_empty() {
         crate::platform::clipboard::ensure_thumbnail_for_image(&item.image_path, item.content_hash);
     }
-    None
+    crate::platform::clipboard::legacy_image_thumbnail_path(item.content_hash)
 }
 
 fn image_display_name(item: &ClipboardItem) -> String {
@@ -1270,6 +1421,7 @@ pub struct ClipboardCard {
     /// Called when the hotkey paste format is changed while recording.
     on_hotkey_format_change: Option<CardFormatHandler>,
     show_source_app: bool,
+    show_card_icon: bool,
     detect_links: bool,
     show_original_on_hover: bool,
     privacy_types: Vec<String>,
@@ -1307,6 +1459,7 @@ impl ClipboardCard {
             hotkey_paste_format: String::new(),
             on_hotkey_format_change: None,
             show_source_app: false,
+            show_card_icon: true,
             detect_links: false,
             show_original_on_hover: false,
             privacy_types: crate::core::settings::default_privacy_types(),
@@ -1424,6 +1577,11 @@ impl ClipboardCard {
         self
     }
 
+    pub fn show_card_icon(mut self, value: bool) -> Self {
+        self.show_card_icon = value;
+        self
+    }
+
     pub fn show_source_app(mut self, value: bool) -> Self {
         self.show_source_app = value;
         self
@@ -1480,6 +1638,7 @@ impl RenderOnce for ClipboardCard {
             note_input,
             on_commit_note,
             show_source_app,
+            show_card_icon,
             detect_links,
             show_original_on_hover,
             privacy_types,
@@ -1494,10 +1653,22 @@ impl RenderOnce for ClipboardCard {
             on_hotkey_format_change,
         } = self;
 
-        let surface = theme.surface;
+        let is_dark = theme.bg == rgb(0x191a1b);
+        let surface = if selected {
+            theme.surface.blend(Rgba {
+                a: if is_dark { 0.20 } else { 0.16 },
+                ..theme.accent
+            })
+        } else {
+            theme.surface
+        };
         let divider = theme.divider;
         let accent = theme.accent;
-        let fav_color = theme.fav_color;
+        let fav_color = if is_dark {
+            theme.fav_color
+        } else {
+            rgb(0x9a661d)
+        };
         let tag_bg = theme.tag_bg;
         let tag_text = theme.tag_text;
         let text_1 = theme.text_1;
@@ -1505,7 +1676,6 @@ impl RenderOnce for ClipboardCard {
         let text_3 = theme.text_3;
         let danger = theme.danger;
         let path_warn = rgb(0xeab308);
-        let is_dark = theme.bg == rgb(0x191a1b);
         let pill_bg = if is_dark {
             rgba(0x232425e8)
         } else {
@@ -1618,20 +1788,20 @@ impl RenderOnce for ClipboardCard {
         let source_is_uploaded = content_type == ContentType::File
             && !transfer_file_data.transfer
             && !transfer_file_data.remote_hash.is_empty();
-        let icon = type_icon(&item);
         let has_qr = has_qr_code(&item);
-        let show_source = show_source_app && !item.source_app_name.is_empty();
-        let label = type_label(&item);
-        let source_icon_path = if show_source {
-            source_icon_path(&item)
+        let source_name = (show_source_app && !item.source_app_name.trim().is_empty())
+            .then(|| item.source_app_name.trim().to_owned());
+        let source_app_icon = source_name.as_ref().and_then(|_| source_icon_path(&item));
+        let leading_width = if show_card_icon {
+            CARD_ICON_WIDTH + CARD_CONTENT_GAP
         } else {
-            None
+            0.0
         };
-        let color_swatch = swatch_color(full_text, accent);
 
         let border_color = if selected { accent } else { divider };
 
         let base = div()
+            .id(("clipboard-card", item.id as u64))
             .relative()
             .w_full()
             .h_full()
@@ -1644,12 +1814,60 @@ impl RenderOnce for ClipboardCard {
             .border_color(border_color)
             .rounded(sc(10.))
             .overflow_hidden()
-            .when(is_dark, |el| el.shadow_md())
-            .when(!is_dark, |el| el.shadow_sm())
+            .shadow(vec![BoxShadow {
+                color: if is_dark {
+                    rgba(0x00000026)
+                } else {
+                    rgba(0x20263816)
+                }
+                .into(),
+                offset: point(px(0.), sc(1.)),
+                blur_radius: sc(4.),
+                spread_radius: px(0.),
+            }])
             .flex()
             .flex_row()
-            .p(sc(10.))
-            .gap(sc(10.));
+            .px(sc(CARD_PADDING_X))
+            .py(sc(6.))
+            .gap(sc(CARD_CONTENT_GAP))
+            .when(
+                show_original_on_hover
+                    && !editing
+                    && !recording_hotkey
+                    && matches!(content_type, ContentType::PlainText | ContentType::RichText)
+                    && !full_text.trim().is_empty(),
+                |card| {
+                    let text = crate::core::secret::sensitive_preview_to_text_with_types(
+                        full_text,
+                        &meta_type,
+                        &privacy_types,
+                    );
+                    let mut chars = text.chars();
+                    let mut preview: String = chars.by_ref().take(4096).collect();
+                    if chars.next().is_some() {
+                        preview.push('…');
+                    }
+                    let preview = SharedString::from(preview);
+                    card.hoverable_tooltip(move |window, cx| {
+                        let size = window.viewport_size();
+                        let width = (size.width - px(48.)).clamp(px(100.), px(480.));
+                        let height = (size.height - px(100.)).clamp(px(120.), px(320.));
+                        let preview = preview.clone();
+                        Tooltip::element(move |_, _| {
+                            div()
+                                .id("clipboard-original-preview")
+                                .max_w(width)
+                                .max_h(height)
+                                .overflow_y_scroll()
+                                .occlude()
+                                .text_size(sc(13.))
+                                .line_height(sc(18.))
+                                .child(preview.clone())
+                        })
+                        .build(window, cx)
+                    })
+                },
+            );
 
         // --- Wire click handler ---
         let base = if let Some(handler) = on_click {
@@ -1673,149 +1891,13 @@ impl RenderOnce for ClipboardCard {
         };
 
         // --- Left: icon area (top-aligned with content) ---
-        let icon_kind = item.display_kind();
-        let icon_area = match icon_kind {
-            DisplayKind::Color => div()
-                .w(sc(36.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(sc(3.))
-                .child(
-                    div()
-                        .w(sc(36.))
-                        .h(sc(28.))
-                        .rounded(sc(6.))
-                        .overflow_hidden()
-                        .bg(tag_bg)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(if let Some(path) = source_icon_path.clone() {
-                            gpui::img(path)
-                                .when_some(image_cache.clone(), |img, cache| {
-                                    img.image_cache(&cache)
-                                })
-                                .w(sc(20.))
-                                .h(sc(20.))
-                                .rounded(sc(4.))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .w(sc(20.))
-                                .h(sc(20.))
-                                .rounded(sc(4.))
-                                .bg(color_swatch)
-                                .border(sc(1.))
-                                .border_color(color_border)
-                                .into_any_element()
-                        }),
-                )
-                .child(if source_icon_path.is_some() {
-                    div()
-                        .w(sc(36.))
-                        .h(sc(14.))
-                        .rounded(sc(3.))
-                        .bg(color_swatch)
-                        .border(sc(1.))
-                        .border_color(color_border)
-                        .p(sc(2.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().w_full().h_full().rounded(sc(1.)).bg(color_swatch))
-                        .into_any_element()
-                } else {
-                    div()
-                        .w(sc(36.))
-                        .h(sc(14.))
-                        .rounded(sc(3.))
-                        .bg(tag_bg)
-                        .px(sc(3.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .text_size(sc(10.))
-                                .text_color(tag_text)
-                                .truncate()
-                                .child(label.to_string()),
-                        )
-                        .into_any_element()
-                }),
-            DisplayKind::Image => div()
-                .w(sc(36.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(sc(3.))
-                .child(
-                    div()
-                        .w(sc(36.))
-                        .h(sc(28.))
-                        .rounded(sc(6.))
-                        .overflow_hidden()
-                        .bg(tag_bg)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(if let Some(path) = source_icon_path.clone() {
-                            gpui::img(path)
-                                .when_some(image_cache.clone(), |img, cache| {
-                                    img.image_cache(&cache)
-                                })
-                                .w(sc(20.))
-                                .h(sc(20.))
-                                .rounded(sc(4.))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .text_size(sc(18.))
-                                .font_family("iconfont")
-                                .text_color(tag_text)
-                                .child(icon.to_string())
-                                .into_any_element()
-                        }),
-                )
-                .child(
-                    div()
-                        .w(sc(36.))
-                        .h(sc(14.))
-                        .rounded(sc(3.))
-                        .bg(tag_bg)
-                        .px(sc(3.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .text_size(sc(10.))
-                                .text_color(tag_text)
-                                .truncate()
-                                .child(label.to_string()),
-                        ),
-                ),
-            DisplayKind::File => {
-                // --- Single file: prefer file system icon over source app icon ---
-                let file_icon = if transfer_is_cloud || remote_host.is_some() {
-                    None
-                } else {
-                    serde_json::from_str::<FileData>(&item.file_data)
-                        .ok()
-                        .and_then(|fd| {
-                            if fd.files.len() == 1 {
-                                fd.files
-                                    .first()
-                                    .and_then(|fi| cached_file_icon_path(&fi.path, fi.is_dir))
-                            } else {
-                                None
-                            }
-                        })
-                };
-                let effective_icon = file_icon.or(source_icon_path);
-                let fallback_icon = if transfer_is_cloud { "\u{e794}" } else { icon };
-                div()
+        let base = base.when(show_card_icon, |base| {
+            let icon = type_icon(&item);
+            let label = type_label(&item);
+            let source_icon_path = source_app_icon.clone();
+            let color_swatch = swatch_color(full_text, accent);
+            let icon_area = match item.display_kind() {
+                DisplayKind::Color => div()
                     .w(sc(36.))
                     .flex()
                     .flex_col()
@@ -1831,7 +1913,7 @@ impl RenderOnce for ClipboardCard {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(if let Some(path) = effective_icon {
+                            .child(if let Some(path) = source_icon_path.clone() {
                                 gpui::img(path)
                                     .when_some(image_cache.clone(), |img, cache| {
                                         img.image_cache(&cache)
@@ -1842,14 +1924,30 @@ impl RenderOnce for ClipboardCard {
                                     .into_any_element()
                             } else {
                                 div()
-                                    .text_size(sc(18.))
-                                    .font_family("iconfont")
-                                    .text_color(tag_text)
-                                    .child(fallback_icon.to_string())
+                                    .w(sc(20.))
+                                    .h(sc(20.))
+                                    .rounded(sc(4.))
+                                    .bg(color_swatch)
+                                    .border(sc(1.))
+                                    .border_color(color_border)
                                     .into_any_element()
                             }),
                     )
-                    .child(
+                    .child(if source_icon_path.is_some() {
+                        div()
+                            .w(sc(36.))
+                            .h(sc(14.))
+                            .rounded(sc(3.))
+                            .bg(color_swatch)
+                            .border(sc(1.))
+                            .border_color(color_border)
+                            .p(sc(2.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().w_full().h_full().rounded(sc(1.)).bg(color_swatch))
+                            .into_any_element()
+                    } else {
                         div()
                             .w(sc(36.))
                             .h(sc(14.))
@@ -1865,26 +1963,10 @@ impl RenderOnce for ClipboardCard {
                                     .text_color(tag_text)
                                     .truncate()
                                     .child(label.to_string()),
-                            ),
-                    )
-            }
-            DisplayKind::Link => {
-                // --- Favicon priority: cache → source app icon → type icon ---
-                // --- Only checks the local cache file here. The fetch runs on ---
-                // --- a `url_assets` background worker and repaints this card ---
-                // --- through `WindowManagerEvent::FaviconReady` once the file ---
-                // --- is published. ---
-                let domain = url_domain(full_text);
-                let favicon_path = if domain.is_empty() {
-                    None
-                } else {
-                    crate::services::favicon::favicon_cache_path(&domain)
-                        .map(std::path::PathBuf::from)
-                };
-                // --- Source app icon only when the setting is enabled ---
-                let app_icon = if show_source { source_icon_path } else { None };
-                let effective_icon = favicon_path.or(app_icon);
-                div()
+                            )
+                            .into_any_element()
+                    }),
+                DisplayKind::Image => div()
                     .w(sc(36.))
                     .flex()
                     .flex_col()
@@ -1900,7 +1982,7 @@ impl RenderOnce for ClipboardCard {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(if let Some(path) = effective_icon {
+                            .child(if let Some(path) = source_icon_path.clone() {
                                 gpui::img(path)
                                     .when_some(image_cache.clone(), |img, cache| {
                                         img.image_cache(&cache)
@@ -1935,61 +2017,202 @@ impl RenderOnce for ClipboardCard {
                                     .truncate()
                                     .child(label.to_string()),
                             ),
-                    )
-            }
-            _ => div()
-                .w(sc(36.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(sc(3.))
-                .child(
+                    ),
+                DisplayKind::File => {
+                    // --- Single file: prefer file system icon over source app icon ---
+                    let file_icon = if transfer_is_cloud || remote_host.is_some() {
+                        None
+                    } else {
+                        serde_json::from_str::<FileData>(&item.file_data)
+                            .ok()
+                            .and_then(|fd| {
+                                if fd.files.len() == 1 {
+                                    fd.files
+                                        .first()
+                                        .and_then(|fi| cached_file_icon_path(&fi.path, fi.is_dir))
+                                } else {
+                                    None
+                                }
+                            })
+                    };
+                    let effective_icon = file_icon.or(source_icon_path);
+                    let fallback_icon = if transfer_is_cloud { "\u{e794}" } else { icon };
                     div()
                         .w(sc(36.))
-                        .h(sc(28.))
-                        .rounded(sc(6.))
-                        .overflow_hidden()
-                        .bg(tag_bg)
                         .flex()
+                        .flex_col()
                         .items_center()
-                        .justify_center()
-                        .child(if let Some(path) = source_icon_path.clone() {
-                            gpui::img(path)
-                                .when_some(image_cache.clone(), |img, cache| {
-                                    img.image_cache(&cache)
-                                })
-                                .w(sc(20.))
-                                .h(sc(20.))
-                                .rounded(sc(4.))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .text_size(sc(18.))
-                                .font_family("iconfont")
-                                .text_color(tag_text)
-                                .child(icon.to_string())
-                                .into_any_element()
-                        }),
-                )
-                .child(
-                    div()
-                        .w(sc(36.))
-                        .h(sc(14.))
-                        .rounded(sc(3.))
-                        .bg(tag_bg)
-                        .px(sc(3.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .gap(sc(3.))
                         .child(
                             div()
-                                .text_size(sc(10.))
-                                .text_color(tag_text)
-                                .truncate()
-                                .child(label.to_string()),
-                        ),
-                ),
-        };
+                                .w(sc(36.))
+                                .h(sc(28.))
+                                .rounded(sc(6.))
+                                .overflow_hidden()
+                                .bg(tag_bg)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(if let Some(path) = effective_icon {
+                                    gpui::img(path)
+                                        .when_some(image_cache.clone(), |img, cache| {
+                                            img.image_cache(&cache)
+                                        })
+                                        .w(sc(20.))
+                                        .h(sc(20.))
+                                        .rounded(sc(4.))
+                                        .into_any_element()
+                                } else {
+                                    div()
+                                        .text_size(sc(18.))
+                                        .font_family("iconfont")
+                                        .text_color(tag_text)
+                                        .child(fallback_icon.to_string())
+                                        .into_any_element()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w(sc(36.))
+                                .h(sc(14.))
+                                .rounded(sc(3.))
+                                .bg(tag_bg)
+                                .px(sc(3.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .text_size(sc(10.))
+                                        .text_color(tag_text)
+                                        .truncate()
+                                        .child(label.to_string()),
+                                ),
+                        )
+                }
+                DisplayKind::Link => {
+                    // --- Favicon priority: cache → source app icon → type icon ---
+                    // --- Only checks the local cache file here. The fetch runs on ---
+                    // --- a `url_assets` background worker and repaints this card ---
+                    // --- through `WindowManagerEvent::FaviconReady` once the file ---
+                    // --- is published. ---
+                    let domain = url_domain(full_text);
+                    let favicon_path = if domain.is_empty() {
+                        None
+                    } else {
+                        crate::services::favicon::favicon_cache_path(&domain)
+                            .map(std::path::PathBuf::from)
+                    };
+                    // --- Source app icon only when the setting is enabled ---
+                    let effective_icon = favicon_path.or(source_icon_path);
+                    div()
+                        .w(sc(36.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(sc(3.))
+                        .child(
+                            div()
+                                .w(sc(36.))
+                                .h(sc(28.))
+                                .rounded(sc(6.))
+                                .overflow_hidden()
+                                .bg(tag_bg)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(if let Some(path) = effective_icon {
+                                    gpui::img(path)
+                                        .when_some(image_cache.clone(), |img, cache| {
+                                            img.image_cache(&cache)
+                                        })
+                                        .w(sc(20.))
+                                        .h(sc(20.))
+                                        .rounded(sc(4.))
+                                        .into_any_element()
+                                } else {
+                                    div()
+                                        .text_size(sc(18.))
+                                        .font_family("iconfont")
+                                        .text_color(tag_text)
+                                        .child(icon.to_string())
+                                        .into_any_element()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .w(sc(36.))
+                                .h(sc(14.))
+                                .rounded(sc(3.))
+                                .bg(tag_bg)
+                                .px(sc(3.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .text_size(sc(10.))
+                                        .text_color(tag_text)
+                                        .truncate()
+                                        .child(label.to_string()),
+                                ),
+                        )
+                }
+                _ => div()
+                    .w(sc(36.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(sc(3.))
+                    .child(
+                        div()
+                            .w(sc(36.))
+                            .h(sc(28.))
+                            .rounded(sc(6.))
+                            .overflow_hidden()
+                            .bg(tag_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(if let Some(path) = source_icon_path.clone() {
+                                gpui::img(path)
+                                    .when_some(image_cache.clone(), |img, cache| {
+                                        img.image_cache(&cache)
+                                    })
+                                    .w(sc(20.))
+                                    .h(sc(20.))
+                                    .rounded(sc(4.))
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .text_size(sc(18.))
+                                    .font_family("iconfont")
+                                    .text_color(tag_text)
+                                    .child(icon.to_string())
+                                    .into_any_element()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .w(sc(36.))
+                            .h(sc(14.))
+                            .rounded(sc(3.))
+                            .bg(tag_bg)
+                            .px(sc(3.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .text_size(sc(10.))
+                                    .text_color(tag_text)
+                                    .truncate()
+                                    .child(label.to_string()),
+                            ),
+                    ),
+            };
+            base.child(icon_area)
+        });
 
         let note_matches =
             !search_terms.is_empty() && crate::core::search::contains_match(&note, &search_terms);
@@ -2374,7 +2597,7 @@ impl RenderOnce for ClipboardCard {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .mr(sc(CARD_ICON_WIDTH + CARD_CONTENT_GAP))
+                                .mr(sc(leading_width))
                                 .child(
                                     div()
                                         .size(sc(40.))
@@ -2397,7 +2620,7 @@ impl RenderOnce for ClipboardCard {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .mr(sc(CARD_ICON_WIDTH + CARD_CONTENT_GAP))
+                                .mr(sc(leading_width))
                                 .child(
                                     div()
                                         .w_full()
@@ -2538,21 +2761,13 @@ impl RenderOnce for ClipboardCard {
                                     }
                                 }
                             }
-                            RichPreview::Plain(preview) => {
-                                if search_terms.is_empty() {
-                                    content_box.child(preview.chars().take(300).collect::<String>())
-                                } else {
-                                    content_box.child(search_highlight::render_highlighted_block(
-                                        preview,
-                                        &search_terms,
-                                        text_1,
-                                        highlight_bg,
-                                        highlight_text,
-                                        12.0,
-                                        18.0,
-                                    ))
-                                }
-                            }
+                            RichPreview::Plain(preview) => content_box.child(plain_text_preview(
+                                preview,
+                                search_terms.clone(),
+                                text_1,
+                                highlight_bg,
+                                highlight_text,
+                            )),
                         }
                     }
                     ContentType::File => {
@@ -2791,10 +3006,10 @@ impl RenderOnce for ClipboardCard {
             && tags
                 .iter()
                 .any(|tag| tag.uid == TRANSFER_STATUS_DOWNLOADING_UID);
-        // --- Time pill: transfer entries show lifecycle state instead of ---
+        // --- Transfer entries show lifecycle state instead of ---
         // --- the ordinary relative time. Pinned wins; otherwise the retention ---
         // --- timestamp carried by the virtual retention tag drives the label. ---
-        let (time_str, time_pill_color) = if is_transfer {
+        let (time_str, time_color) = if is_transfer {
             let retention = tags
                 .iter()
                 .find(|tag| tag.uid == TRANSFER_STATUS_RETENTION_UID)
@@ -2848,7 +3063,7 @@ impl RenderOnce for ClipboardCard {
             .collect::<Vec<_>>();
         let show_link_pill =
             detect_links && super::hover_toolbar::item_has_extractable_links(&item);
-        let mut fixed_widths = Vec::with_capacity(6);
+        let mut fixed_widths = Vec::with_capacity(7);
         if show_link_pill {
             fixed_widths.push(18.);
         }
@@ -2892,14 +3107,52 @@ impl RenderOnce for ClipboardCard {
         if source_is_uploading || source_is_uploaded {
             fixed_widths.push(18.);
         }
-        if let Some(label) = size_label.as_deref() {
-            fixed_widths.push(info_pill_width(label, INFO_PILL_PADDING_X, window));
+        if is_fav {
+            fixed_widths.push(FAVORITE_MARK_WIDTH);
         }
-        fixed_widths.push(info_pill_width(&time_str, TIME_PILL_PADDING_X, window));
+        if let Some(name) = &source_name {
+            let icon_width = if source_app_icon.is_some() {
+                SOURCE_ICON_WIDTH + INFO_PILL_GAP
+            } else {
+                0.0
+            };
+            fixed_widths.push(
+                info_text_width(name, INFO_TEXT_FONT_SIZE, window).min(SOURCE_NAME_MAX_WIDTH)
+                    + icon_width,
+            );
+        }
+        let mut metadata = time_str;
+        let mut metadata_colors = vec![(
+            0..metadata.len(),
+            HighlightStyle {
+                color: Some(time_color.into()),
+                ..Default::default()
+            },
+        )];
+        if let Some(label) = size_label {
+            metadata.push_str(" · ");
+            let label_start = metadata.len();
+            metadata.push_str(&label);
+            let color = if size_label_danger {
+                danger
+            } else if size_label_warn {
+                path_warn
+            } else {
+                text_2
+            };
+            metadata_colors.push((
+                label_start..metadata.len(),
+                HighlightStyle {
+                    color: Some(color.into()),
+                    ..Default::default()
+                },
+            ));
+        }
+        fixed_widths.push(info_text_width(&metadata, INFO_TEXT_FONT_SIZE, window));
         let visible_tag_count = visible_tag_count(
             &tag_widths,
             &fixed_widths,
-            info_row_available_width(window),
+            info_row_available_width(window, leading_width),
             |hidden_count| {
                 info_pill_width(&format!("+{hidden_count}"), INFO_PILL_PADDING_X, window)
             },
@@ -2907,14 +3160,22 @@ impl RenderOnce for ClipboardCard {
         let hidden_tag_count = display_tags.len() - visible_tag_count;
 
         let bottom_info = div()
-            .absolute()
-            .right(sc(10.))
-            .bottom(sc(6.))
+            .min_w(px(0.))
             .h(sc(18.))
+            .flex_shrink_0()
             .flex()
             .flex_row()
-            .gap(sc(4.))
+            .gap(sc(INFO_PILL_GAP))
             .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(sc(INFO_TEXT_FONT_SIZE))
+                    .text_color(text_2)
+                    .child(StyledText::new(metadata).with_highlights(metadata_colors)),
+            )
             .when(hidden_tag_count > 0, |el| {
                 el.child(
                     div()
@@ -3125,83 +3386,67 @@ impl RenderOnce for ClipboardCard {
                         }),
                 )
             })
-            .when_some(size_label, |el, label| {
-                let pill_text_color = if size_label_danger {
-                    danger
-                } else if size_label_warn {
-                    path_warn
-                } else {
-                    text_2
-                };
-                el.child(
+            .when_some(source_name, |row, name| {
+                row.child(
                     div()
-                        .h(sc(18.))
-                        .rounded(sc(9.))
-                        .bg(pill_bg)
-                        .shadow(vec![BoxShadow {
-                            color: if is_dark {
-                                rgba(0x00000066)
-                            } else {
-                                rgba(0x00000030)
-                            }
-                            .into(),
-                            offset: point(sc(0.), sc(1.)),
-                            blur_radius: sc(2.),
-                            spread_radius: sc(0.),
-                        }])
-                        .border(sc(1.))
-                        .border_color(pill_border)
-                        .px(sc(5.))
                         .flex()
+                        .flex_shrink_0()
                         .items_center()
+                        .gap(sc(INFO_PILL_GAP))
+                        .when_some(source_app_icon, |el, path| {
+                            el.child(
+                                img(path)
+                                    .when_some(image_cache.clone(), |img, cache| {
+                                        img.image_cache(&cache)
+                                    })
+                                    .size(sc(SOURCE_ICON_WIDTH))
+                                    .object_fit(ObjectFit::Contain),
+                            )
+                        })
                         .child(
                             div()
-                                .text_size(sc(9.))
-                                .text_color(pill_text_color)
-                                .child(label),
+                                .max_w(sc(SOURCE_NAME_MAX_WIDTH))
+                                .truncate()
+                                .text_size(sc(INFO_TEXT_FONT_SIZE))
+                                .text_color(text_2)
+                                .child(name),
                         ),
                 )
             })
-            .child(
-                div()
-                    .h(sc(18.))
-                    .rounded(sc(9.))
-                    .bg(pill_bg)
-                    .shadow(vec![BoxShadow {
-                        color: if is_dark {
-                            rgba(0x00000066)
-                        } else {
-                            rgba(0x00000030)
-                        }
-                        .into(),
-                        offset: point(sc(0.), sc(1.)),
-                        blur_radius: sc(2.),
-                        spread_radius: sc(0.),
-                    }])
-                    .border(sc(1.))
-                    .border_color(pill_border)
-                    .px(sc(7.))
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_size(sc(9.))
-                            .text_color(time_pill_color)
-                            .child(time_str),
-                    ),
-            );
+            .when(is_fav, |el| {
+                el.child(
+                    div()
+                        .w(sc(FAVORITE_MARK_WIDTH))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_center()
+                        .font_family("iconfont")
+                        .text_size(sc(12.))
+                        .text_color(fav_color)
+                        .child("\u{e630}"),
+                )
+            });
 
-        // --- Assemble card ---
-        let card = base.child(icon_area).child(content);
-        // --- Hide bottom tags/time row during inline editing/recording. ---
-        let card = if !editing && !recording_hotkey {
-            card.child(bottom_info)
-        } else {
-            card
-        };
+        // The footer reserves its own space so it cannot cover the preview.
+        let card = base.child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .flex()
+                        .overflow_hidden()
+                        .child(content),
+                )
+                .when(!editing && !recording_hotkey, |el| el.child(bottom_info)),
+        );
 
         // --- Pinned indicator bar (left edge, blue, scales with card height) ---
-        // --- Fav indicator bar (left edge, 3px, fav-color, scales with card height) ---
         let card = if is_pinned {
             card.child(
                 div()
@@ -3212,17 +3457,6 @@ impl RenderOnce for ClipboardCard {
                     .w(sc(3.))
                     .rounded(sc(2.))
                     .bg(theme.transfer_pin_color),
-            )
-        } else if is_fav {
-            card.child(
-                div()
-                    .absolute()
-                    .left(sc(0.))
-                    .top(sc(4.))
-                    .bottom(sc(4.))
-                    .w(sc(3.))
-                    .rounded(sc(2.))
-                    .bg(fav_color),
             )
         } else {
             card

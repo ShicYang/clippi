@@ -251,6 +251,8 @@ pub struct SteppedSlider {
 }
 
 impl SteppedSlider {
+    pub(crate) const HEIGHT: f32 = TRACK_BAND + LABEL_BAND;
+
     pub fn new(id: impl Into<ElementId>, detents: Vec<SliderDetent>) -> Self {
         Self {
             id: id.into(),
@@ -427,7 +429,7 @@ impl RenderOnce for SteppedSlider {
                 .id(id)
                 .relative()
                 .w_full()
-                .h(px(TRACK_BAND + LABEL_BAND))
+                .h(px(Self::HEIGHT))
                 .cursor(CursorStyle::PointingHand)
                 .on_mouse_down(MouseButton::Left, {
                     let bounds = bounds.clone();

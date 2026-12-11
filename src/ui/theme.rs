@@ -19,6 +19,9 @@ pub struct ClippiTheme {
     pub text_1: Rgba,
     pub text_2: Rgba,
     pub text_3: Rgba,
+    pub settings_section_title: Rgba,
+    /// Secondary prose on settings cards.
+    pub settings_description: Rgba,
 
     // --- Accent ---
     pub accent: Rgba,
@@ -57,6 +60,8 @@ impl ClippiTheme {
             text_1: rgb(0xeaebec),
             text_2: rgb(0x919496),
             text_3: rgb(0x5f6264),
+            settings_section_title: rgb(0xa0a4a8),
+            settings_description: rgb(0x969a9e),
 
             accent: rgb(0x7ecba3),
             accent_soft: rgb(0x1a2e24),
@@ -88,6 +93,8 @@ impl ClippiTheme {
             text_1: rgb(0x1a1c2e),
             text_2: rgb(0x7c809a),
             text_3: rgb(0xb4b9ca),
+            settings_section_title: rgb(0x646b80),
+            settings_description: rgb(0x6c7388),
 
             accent: rgb(0x6ab890),
             accent_soft: rgb(0xe8f5ee),

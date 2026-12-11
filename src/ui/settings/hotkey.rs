@@ -125,7 +125,7 @@ impl SettingsPanel {
         } else if recording {
             theme.accent
         } else {
-            theme.text_3
+            theme.settings_description
         };
         let desc_text = if waiting {
             I18nKey::HotkeySingleAwaiting.text()
@@ -173,13 +173,15 @@ impl SettingsPanel {
                     .child(
                         div()
                             .text_size(fs(12.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_1)
                             .child(title.text()),
                     )
                     .child(
                         div()
-                            .text_size(fs(10.))
+                            .text_size(fs(11.))
+                            .line_height(fs(16.))
+                            .font_weight(FontWeight::NORMAL)
                             .text_color(desc_color)
                             .max_w_full()
                             .overflow_hidden()
@@ -838,7 +840,7 @@ impl SettingsPanel {
             if takeover_active {
                 // --- Managed by takeover: show "Win+V" fixed, disable recording ---
                 let theme_text_1 = theme.text_1;
-                let theme_text_3 = theme.text_3;
+
                 div()
                     .h(px(66.))
                     .px(px(14.))
@@ -854,14 +856,16 @@ impl SettingsPanel {
                             .child(
                                 div()
                                     .text_size(fs(12.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme_text_1)
                                     .child(I18nKey::HotkeyTabTitle.text()),
                             )
                             .child(
                                 div()
-                                    .text_size(fs(10.))
-                                    .text_color(theme_text_3)
+                                    .text_size(fs(11.))
+                                    .line_height(fs(16.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(theme.settings_description)
                                     .child(I18nKey::WinVManagedByMode.text()),
                             ),
                     )

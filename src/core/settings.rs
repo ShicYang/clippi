@@ -134,6 +134,8 @@ pub struct AppSettings {
     pub silent_start: bool,
     #[serde(default)]
     pub show_source_app: bool,
+    #[serde(default = "default_show_card_icon")]
+    pub show_card_icon: bool,
     #[serde(default)]
     pub auto_scroll_to_top: bool, // auto-scroll to top when the window opens
     #[serde(default)]
@@ -356,6 +358,10 @@ fn default_quick_hotkey() -> String {
     "Alt+C".to_string()
 }
 
+fn default_show_card_icon() -> bool {
+    true
+}
+
 fn default_font_size_level() -> String {
     "standard".to_string()
 }
@@ -385,6 +391,7 @@ impl Default for AppSettings {
             font_family: String::new(),
             silent_start: true,
             show_source_app: false,
+            show_card_icon: default_show_card_icon(),
             auto_scroll_to_top: false,
             copy_as_plain_text: false,
             show_original_on_hover: false,
@@ -1555,6 +1562,18 @@ pub fn capture_gate(source_app_name: &str, blacklist: &[String], startup_done: b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_icon_defaults_on_for_legacy_settings_and_persists_off() {
+        let mut legacy = toml::Value::try_from(AppSettings::default()).unwrap();
+        legacy.as_table_mut().unwrap().remove("show_card_icon");
+        let mut settings: AppSettings = legacy.try_into().unwrap();
+        assert!(settings.show_card_icon);
+
+        settings.show_card_icon = false;
+        let restored: AppSettings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+        assert!(!restored.show_card_icon);
+    }
 
     #[test]
     fn confirm_delete_defaults_on_for_legacy_settings_and_persists_off() {

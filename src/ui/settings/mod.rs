@@ -599,7 +599,7 @@ impl Render for SettingsPanel {
                     .child(
                         div()
                             .text_size(fs(14.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_1)
                             .child(I18nKey::SettingsTitle.text()),
                     ),
@@ -652,7 +652,7 @@ impl Render for SettingsPanel {
                                 div()
                                     .text_size(fs(12.))
                                     .font_weight(if is_active {
-                                        FontWeight::BOLD
+                                        FontWeight::SEMIBOLD
                                     } else {
                                         FontWeight::default()
                                     })
@@ -798,7 +798,6 @@ impl SettingsPanel {
     ) -> impl IntoElement {
         let theme = &self.theme;
         let divider = theme.divider;
-        let text_3 = theme.text_3;
         let show_title = rows.len() > 1;
 
         let mut card = div()
@@ -827,9 +826,9 @@ impl SettingsPanel {
                 group.child(
                     div()
                         .px(px(4.))
-                        .text_size(fs(10.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(text_3)
+                        .text_size(fs(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.settings_section_title)
                         .child(title.to_string()),
                 )
             })
@@ -859,7 +858,6 @@ impl SettingsPanel {
     pub(crate) fn row_text(&self, label: &str, desc: &str) -> Div {
         let theme = &self.theme;
         let text_1 = theme.text_1;
-        let text_3 = theme.text_3;
         div()
             .flex()
             .flex_1()
@@ -873,16 +871,17 @@ impl SettingsPanel {
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .text_size(fs(12.))
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(text_1)
                     .child(label.to_string()),
             )
             .child(
                 div()
                     .w_full()
-                    .text_size(fs(10.))
-                    .line_height(fs(14.))
-                    .text_color(text_3)
+                    .text_size(fs(11.))
+                    .line_height(fs(16.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(theme.settings_description)
                     .child(desc.to_string()),
             )
     }
@@ -1000,7 +999,6 @@ impl SettingsPanel {
         let accent = theme.accent;
         let text_1 = theme.text_1;
         let text_2 = theme.text_2;
-        let text_3 = theme.text_3;
         let on_select = std::rc::Rc::new(on_select);
 
         div()
@@ -1022,16 +1020,17 @@ impl SettingsPanel {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(fs(12.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(text_1)
                             .child(label.to_string()),
                     )
                     .child(
                         div()
                             .w_full()
-                            .text_size(fs(10.))
-                            .line_height(fs(14.))
-                            .text_color(text_3)
+                            .text_size(fs(11.))
+                            .line_height(fs(16.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.settings_description)
                             .child(desc.to_string()),
                     ),
             )
@@ -1050,7 +1049,7 @@ impl SettingsPanel {
                         let btn_bg = if selected { accent } else { rgba(0x00000000) };
                         let btn_text = if selected { rgb(0xffffff) } else { text_2 };
                         let btn_weight = if selected {
-                            FontWeight::BOLD
+                            FontWeight::MEDIUM
                         } else {
                             FontWeight::default()
                         };
@@ -1135,7 +1134,6 @@ impl SettingsPanel {
         let theme = &self.theme;
         let divider = theme.divider;
         let text_1 = theme.text_1;
-        let text_3 = theme.text_3;
         let colors = self.slider_colors();
 
         div()
@@ -1156,16 +1154,17 @@ impl SettingsPanel {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(fs(12.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(text_1)
                             .child(label.to_string()),
                     )
                     .child(
                         div()
                             .w_full()
-                            .text_size(fs(10.))
-                            .line_height(fs(14.))
-                            .text_color(text_3)
+                            .text_size(fs(11.))
+                            .line_height(fs(16.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.settings_description)
                             .child(desc.to_string()),
                     ),
             )
@@ -1223,16 +1222,17 @@ impl SettingsPanel {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(fs(12.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(text_1)
                             .child(label.to_string()),
                     )
                     .child(
                         div()
                             .w_full()
-                            .text_size(fs(10.))
-                            .line_height(fs(14.))
-                            .text_color(text_3)
+                            .text_size(fs(11.))
+                            .line_height(fs(16.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.settings_description)
                             .child(desc.to_string()),
                     ),
             )

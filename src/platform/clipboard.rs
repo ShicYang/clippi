@@ -71,6 +71,11 @@ pub(crate) fn take_thumbnail_ready() -> bool {
 }
 
 pub(crate) fn image_thumbnail_path(hash: u64) -> Option<std::path::PathBuf> {
+    let thumb_path = images_dir().join(format!("thumb_{hash:016x}.v2.png"));
+    thumbnail_file_is_valid(&thumb_path).then_some(thumb_path)
+}
+
+pub(crate) fn legacy_image_thumbnail_path(hash: u64) -> Option<std::path::PathBuf> {
     let thumb_path = images_dir().join(format!("thumb_{hash:016x}.png"));
     thumbnail_file_is_valid(&thumb_path).then_some(thumb_path)
 }
@@ -1256,8 +1261,8 @@ fn read_clipboard_image_png(ctx: &ClipboardContext) -> Option<(RawClipboardImage
     }
 }
 
-/// Target thumbnail width matching the card content area logical-pixel width.
-const THUMB_WIDTH: u32 = 310;
+/// Two physical pixels per logical pixel for a typical 320px card.
+const THUMB_WIDTH: u32 = 640;
 const THUMB_MAX_HEIGHT: u32 = 8192;
 
 fn thumbnail_dimensions(width: u32, height: u32) -> (u32, u32) {
@@ -1298,12 +1303,9 @@ fn generate_thumbnail(image_path: &std::path::Path, img_dir: &std::path::Path, h
 /// the just-written full PNG).
 fn write_thumbnail(img: &image::DynamicImage, img_dir: &std::path::Path, hash: u64) {
     use image::GenericImageView;
-    let thumb_path = img_dir.join(format!("thumb_{:016x}.png", hash));
-    if thumb_path.exists() {
-        if thumbnail_file_is_valid(&thumb_path) {
-            return;
-        }
-        let _ = std::fs::remove_file(&thumb_path);
+    let thumb_path = img_dir.join(format!("thumb_{hash:016x}.v2.png"));
+    if thumbnail_file_is_valid(&thumb_path) {
+        return;
     }
     if let Err(e) = std::fs::create_dir_all(img_dir) {
         log::warn!(
@@ -1330,16 +1332,9 @@ fn write_thumbnail(img: &image::DynamicImage, img_dir: &std::path::Path, hash: u
         .save_with_format(&tmp_path, image::ImageFormat::Png)
         .is_ok()
         && thumbnail_file_is_valid(&tmp_path)
-        && std::fs::rename(&tmp_path, &thumb_path).is_ok()
+        && crate::services::file_ops::replace_file(&tmp_path, &thumb_path).is_ok()
     {
-        // Lossless PNG optimization — thumbnail is ~310px wide, takes < 1ms
-        if let Ok(data) = std::fs::read(&thumb_path) {
-            if let Ok(optimized) =
-                oxipng::optimize_from_memory(&data, &oxipng::Options::from_preset(2))
-            {
-                let _ = std::fs::write(&thumb_path, &optimized);
-            }
-        }
+        let _ = std::fs::remove_file(img_dir.join(format!("thumb_{hash:016x}.png")));
         THUMBNAIL_READY.store(true, Ordering::SeqCst);
     } else {
         let _ = std::fs::remove_file(&tmp_path);
@@ -2421,10 +2416,11 @@ mod image_capture_tests {
 
     #[test]
     fn extreme_aspect_ratio_thumbnails_stay_nonzero_and_fit_gpu_limits() {
-        assert_eq!(thumbnail_dimensions(100_000, 1), (310, 1));
+        assert_eq!(thumbnail_dimensions(100_000, 1), (640, 1));
         assert_eq!(thumbnail_dimensions(1, 100_000), (1, THUMB_MAX_HEIGHT));
         assert_eq!(thumbnail_dimensions(100, 100), (100, 100));
-        assert_eq!(thumbnail_dimensions(2000, 40_000), (310, 6200));
+        assert_eq!(thumbnail_dimensions(2000, 40_000), (409, THUMB_MAX_HEIGHT));
+        assert_eq!(thumbnail_dimensions(1920, 1080), (640, 360));
     }
 
     #[test]

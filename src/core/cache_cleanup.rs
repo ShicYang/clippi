@@ -264,8 +264,8 @@ fn clean_orphan_images_in(db: &Database, images_dir: &Path, stats: &mut CleanupS
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        // Strict naming: only managed `<hash>.png` and `thumb_<hash>.png`
-        // files are eligible. In-flight `thumb_<hash>.<unique>.tmp.png` files
+        // Strict naming: only managed image blobs and thumbnails are eligible.
+        // In-flight `thumb_<hash>.<unique>.tmp.png` files
         // and unrelated PNGs are never touched (design §12.1).
         let Some(hash) = image_hash_from_file_name(name) else {
             continue;
@@ -285,18 +285,18 @@ fn clean_orphan_images_in(db: &Database, images_dir: &Path, stats: &mut CleanupS
 /// Extract the content hash from a strictly-formed cache file name.
 ///
 /// Managed originals may be `png`/`jpg`/`jpeg` (sync downloads support all
-/// three); thumbnails are always `thumb_<hash>.png`. Everything else —
+/// three); thumbnails use `thumb_<hash>.v2.png` or the legacy `thumb_<hash>.png`.
 /// in-flight `thumb_<hash>.<unique>.tmp.png` files, unrelated PNGs — is
 /// never touched (design §12.1).
 fn image_hash_from_file_name(name: &str) -> Option<String> {
     let (core, ext) = name.rsplit_once('.')?;
     if let Some(core) = core.strip_prefix("thumb_") {
-        // Thumbnails are always `thumb_<hash>.png`; JPEG thumbnails are
-        // not managed cache files.
+        // Thumbnails use lossless PNG.
         if ext != "png" {
             return None;
         }
-        is_lower_hex_hash(core).then(|| core.to_string())
+        let hash = core.strip_suffix(".v2").unwrap_or(core);
+        is_lower_hex_hash(hash).then(|| hash.to_string())
     } else {
         // Managed originals may be png / jpg / jpeg (sync downloads support
         // all three).
@@ -1604,6 +1604,10 @@ mod tests {
         );
         assert_eq!(
             image_hash_from_file_name("thumb_0123456789abcdef.png"),
+            Some("0123456789abcdef".to_string())
+        );
+        assert_eq!(
+            image_hash_from_file_name("thumb_0123456789abcdef.v2.png"),
             Some("0123456789abcdef".to_string())
         );
         // Sync downloads also produce .jpg / .jpeg blobs.

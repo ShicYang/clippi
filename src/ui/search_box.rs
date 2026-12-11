@@ -27,6 +27,7 @@ const SEARCH_DEBOUNCE_MS: u64 = 150;
 
 /// Collapsed width/height of the new-entry button — matches the search field.
 const NEW_ITEM_BUTTON_SIZE: f32 = 28.0;
+const NEW_ITEM_BORDER_WIDTH: f32 = 1.0;
 /// How much wider the button gets when its label is revealed.
 const NEW_ITEM_LABEL_SPAN: f32 = 62.0;
 /// Width reserved for the label itself, inside the expanded button.
@@ -245,7 +246,7 @@ impl Render for SearchBox {
             .w_full()
             .flex_shrink_0()
             .pt(px(1.))
-            .px(px(8.))
+            .px(px(crate::core::frontend::CLIPBOARD_CONTENT_INSET))
             .when_some(self.picker.clone(), |row, picker| {
                 row.capture_key_down(move |event, window, cx| {
                     picker.update(cx, |picker, cx| picker.handle_key(event, window, cx));
@@ -430,7 +431,7 @@ impl Render for SearchBox {
                             .h(px(NEW_ITEM_BUTTON_SIZE))
                             .bg(new_item_bg)
                             .rounded(px(10.))
-                            .border(px(1.))
+                            .border(px(NEW_ITEM_BORDER_WIDTH))
                             .border_color(new_item_border)
                             .overflow_hidden()
                             .cursor(CursorStyle::PointingHand)
@@ -461,19 +462,39 @@ impl Render for SearchBox {
                                     // shrinking container and the label would
                                     // compress instead of wiping into view.
                                     .flex_shrink_0()
-                                    // Centers the glyph inside the collapsed 28px pill.
-                                    .pl(px(6.))
                                     .child(
                                         div()
-                                            .w(px(16.))
+                                            .w(
+                                                px(NEW_ITEM_BUTTON_SIZE
+                                                    - 2. * NEW_ITEM_BORDER_WIDTH),
+                                            )
                                             .flex()
                                             .items_center()
                                             .justify_center()
-                                            .text_size(fs(16.))
-                                            .text_color(new_item_fg)
-                                            .child("+"),
+                                            .child(
+                                                div()
+                                                    .relative()
+                                                    .size(px(12.))
+                                                    .child(
+                                                        div()
+                                                            .absolute()
+                                                            .top(px(5.))
+                                                            .w_full()
+                                                            .h(px(2.))
+                                                            .rounded_full()
+                                                            .bg(new_item_fg),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .absolute()
+                                                            .left(px(5.))
+                                                            .w(px(2.))
+                                                            .h_full()
+                                                            .rounded_full()
+                                                            .bg(new_item_fg),
+                                                    ),
+                                            ),
                                     )
-                                    .child(div().w(px(4.)))
                                     .child(
                                         div()
                                             .w(px(NEW_ITEM_LABEL_WIDTH))

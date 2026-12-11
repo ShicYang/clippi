@@ -193,6 +193,12 @@ pub struct PortableSettingsV1 {
     // ── List & Content ──
     pub sort_by_created: bool,
     pub show_source_app: bool,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub show_card_icon: Option<bool>,
     pub auto_scroll_to_top: bool,
     pub copy_as_plain_text: bool,
     pub show_original_on_hover: bool,
@@ -378,6 +384,7 @@ impl PortableSettingsV1 {
 
             sort_by_created: settings.sort_by_created,
             show_source_app: settings.show_source_app,
+            show_card_icon: Some(settings.show_card_icon),
             auto_scroll_to_top: settings.auto_scroll_to_top,
             copy_as_plain_text: settings.copy_as_plain_text,
             show_original_on_hover: settings.show_original_on_hover,
@@ -452,6 +459,9 @@ impl PortableSettingsV1 {
         // ── List & Content ──
         result.sort_by_created = self.sort_by_created;
         result.show_source_app = self.show_source_app;
+        if let Some(value) = self.show_card_icon {
+            result.show_card_icon = value;
+        }
         result.auto_scroll_to_top = self.auto_scroll_to_top;
         result.copy_as_plain_text = self.copy_as_plain_text;
         result.show_original_on_hover = self.show_original_on_hover;
@@ -749,6 +759,7 @@ mod tests {
     fn added_preferences_roundtrip_and_apply_explicit_false() {
         let source = AppSettings {
             theme_color: "system".into(),
+            show_card_icon: false,
             quick_window_sync_filters: false,
             font_size_scale: Some(1.225),
             font_size_level: "large".into(),
@@ -768,6 +779,7 @@ mod tests {
         };
         let result = parsed.settings.apply_to(&target);
         assert_eq!(result.theme_color, "system");
+        assert!(!result.show_card_icon);
         assert!(!result.quick_window_sync_filters);
         assert_eq!(result.font_size_scale, source.font_size_scale);
         assert_eq!(result.font_size_level, "large");
@@ -787,6 +799,7 @@ mod tests {
         let parsed = ConfigSnapshot::from_slice(&data).unwrap();
         let current = AppSettings {
             theme_color: "system".into(),
+            show_card_icon: false,
             quick_window_sync_filters: false,
             font_size_scale: Some(1.3),
             font_size_level: "xlarge".into(),
@@ -800,6 +813,7 @@ mod tests {
         let result = parsed.settings.apply_to(&current);
         assert_eq!(result.theme, "dark");
         assert_eq!(result.theme_color, current.theme_color);
+        assert_eq!(result.show_card_icon, current.show_card_icon);
         assert_eq!(
             result.quick_window_sync_filters,
             current.quick_window_sync_filters
@@ -855,6 +869,7 @@ mod tests {
             ("record_files", serde_json::json!("false")),
             ("quick_window_sync_filters", serde_json::Value::Null),
             ("search_favorites_first", serde_json::json!(1)),
+            ("show_card_icon", serde_json::Value::Null),
             ("filter_foreign_paths", serde_json::json!([])),
         ] {
             let mut json = snapshot_json("system");

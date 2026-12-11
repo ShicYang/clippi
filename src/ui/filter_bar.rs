@@ -129,7 +129,7 @@ pub(crate) fn filter_toolbar() -> Div {
         .gap(px(TOOLBAR_GROUP_GAP))
         .h(px(22.))
         .w_full()
-        .px(px(8.))
+        .px(px(crate::core::frontend::CLIPBOARD_CONTENT_INSET))
         .pb(px(2.))
         .flex_shrink_0()
 }

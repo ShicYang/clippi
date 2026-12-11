@@ -8,6 +8,11 @@ use crate::platform::monitor;
 pub const DEFAULT_WINDOW_WIDTH: f32 = 324.0;
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 480.0;
 
+/// Equal horizontal insets for the clipboard search, filters, cards and status bar.
+pub const CLIPBOARD_CONTENT_INSET: f32 = 14.0;
+/// The scrollbar's interaction strip sits entirely inside the right inset.
+pub const CLIPBOARD_SCROLLBAR_WIDTH: f32 = 12.0;
+
 /// Window minimum/maximum size range in logical pixels.
 pub const MIN_WINDOW_WIDTH: f32 = 324.0;
 pub const MIN_WINDOW_HEIGHT: f32 = 480.0;

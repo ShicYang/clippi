@@ -61,7 +61,7 @@ impl RenderOnce for BottomBar {
         div()
             .h(px(26.))
             .w_full()
-            .px(px(10.))
+            .px(px(crate::core::frontend::CLIPBOARD_CONTENT_INSET))
             .flex()
             .items_center()
             .justify_between()

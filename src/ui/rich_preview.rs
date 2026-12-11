@@ -6,7 +6,7 @@
 use crate::ui::font::fs;
 use std::collections::HashMap;
 
-use gpui::*;
+use gpui::{prelude::FluentBuilder, *};
 
 use super::search_highlight;
 
@@ -21,6 +21,7 @@ pub struct StyledHtmlSpan {
     pub font_weight: Option<FontWeight>,
     pub font_style: Option<FontStyle>,
     pub background_color: Option<Rgba>,
+    code_background: Option<Rgba>,
 }
 
 /// Tags whose content must never become visible text: `<head>`/`<style>`
@@ -177,6 +178,12 @@ pub fn parse_styled_html_lines_full(raw_html: &str) -> Option<Vec<Vec<StyledHtml
                     found_style = true;
                 }
                 merged = merge_rule_style(&merged, &inline);
+                if is_code_container(tag_name, tag) && merged.code_background.is_none() {
+                    merged.code_background = merged.background_color;
+                    if merged.code_background.is_some() {
+                        push_newline(&mut lines);
+                    }
+                }
                 if !tag_lower.ends_with('/')
                     && !matches!(
                         tag_name,
@@ -200,7 +207,7 @@ pub fn parse_styled_html_lines_full(raw_html: &str) -> Option<Vec<Vec<StyledHtml
                 }
 
                 if tag_name == "br" {
-                    push_newline(&mut lines);
+                    push_text_newline(&mut lines, &style_stack.last().unwrap().1);
                 }
             }
 
@@ -214,11 +221,68 @@ pub fn parse_styled_html_lines_full(raw_html: &str) -> Option<Vec<Vec<StyledHtml
     }
 
     trim_empty_styled_lines(&mut lines);
+    mark_copied_markup_block(&mut lines);
 
     if found_style && !lines.is_empty() {
         Some(lines)
     } else {
         None
+    }
+}
+
+fn is_code_container(tag_name: &str, tag: &str) -> bool {
+    tag_name == "pre"
+        || (tag_name == "div"
+            && (extract_classes(tag)
+                .into_iter()
+                .any(|class| matches!(class, "shiki" | "code-block" | "vscode-editor"))
+                || html_attribute(tag, "style").is_some_and(|style| {
+                    style.split(';').any(|declaration| {
+                        declaration.split_once(':').is_some_and(|(name, value)| {
+                            name.trim().eq_ignore_ascii_case("white-space")
+                                && matches!(value.trim(), "pre" | "pre-wrap" | "break-spaces")
+                        })
+                    })
+                })))
+}
+
+/// Copying part of a code block can leave only syntax-colored inline spans.
+/// Treat escaped markup with a single shared background as a block in that case.
+fn mark_copied_markup_block(lines: &mut [Vec<StyledHtmlSpan>]) {
+    let mut spans = lines
+        .iter()
+        .flatten()
+        .filter(|span| !span.text.trim().is_empty());
+    let Some(first) = spans.next() else { return };
+    let Some(background) = first.background_color else {
+        return;
+    };
+    if first.code_background.is_some() || !first.text.trim_start().starts_with('<') {
+        return;
+    }
+    let mut has_distinct_colors = false;
+    for span in spans {
+        if span.background_color != Some(background) || span.code_background.is_some() {
+            return;
+        }
+        has_distinct_colors |= span.color != first.color;
+    }
+    if has_distinct_colors {
+        for line in lines {
+            if line.is_empty() {
+                line.push(StyledHtmlSpan {
+                    text: String::new(),
+                    color: None,
+                    font_weight: None,
+                    font_style: None,
+                    background_color: None,
+                    code_background: Some(background),
+                });
+            }
+            for span in line {
+                span.code_background = Some(background);
+            }
+        }
     }
 }
 
@@ -461,27 +525,35 @@ pub fn render_styled_html_lines(
     div()
         .flex()
         .flex_col()
-        .gap(px(1.))
         .children(lines.into_iter().map(|line| {
+            let code_background = line.first().and_then(|span| span.code_background);
+            let row_background = code_background.map_or(background, |bg| composite(bg, background));
             div()
                 .flex()
                 .flex_row()
                 .flex_wrap()
+                .when_some(code_background, |row, bg| {
+                    row.w_full().min_h(fs(16.)).bg(bg)
+                })
+                .when(code_background.is_none(), |row| row.mb(px(1.)))
                 .children(line.into_iter().map(|span| {
+                    let local_background = span
+                        .background_color
+                        .filter(|bg| Some(*bg) != code_background);
                     let mut d = div()
                         .text_size(fs(12.))
                         .font_family(crate::ui::font::PREVIEW_FONT_FAMILY)
                         .text_color(preview_text_color(
                             span.color.unwrap_or(fallback),
-                            span.background_color
-                                .map_or(background, |bg| composite(bg, background)),
+                            local_background
+                                .map_or(row_background, |bg| composite(bg, row_background)),
                             fallback,
                         ))
                         .font_weight(span.font_weight.unwrap_or_default());
                     if span.font_style == Some(FontStyle::Italic) {
                         d = d.italic();
                     }
-                    if let Some(bg) = span.background_color {
+                    if let Some(bg) = local_background {
                         d = d.text_bg(bg);
                     }
                     d.child(span.text)
@@ -704,6 +776,7 @@ fn crop_styled_line(
             font_weight: None,
             font_style: None,
             background_color: None,
+            code_background: None,
         });
         ellipsis.text = "...".to_string();
         out.push(ellipsis);
@@ -724,6 +797,7 @@ fn crop_styled_line(
                 font_weight: span.font_weight,
                 font_style: span.font_style,
                 background_color: span.background_color,
+                code_background: span.code_background,
             });
         }
 
@@ -737,6 +811,7 @@ fn crop_styled_line(
             font_weight: None,
             font_style: None,
             background_color: None,
+            code_background: None,
         });
         ellipsis.text = "...".to_string();
         out.push(ellipsis);
@@ -795,6 +870,7 @@ fn split_styled_line_by_ranges(
                 } else {
                     span.background_color
                 },
+                code_background: span.code_background,
             });
         }
 
@@ -812,7 +888,7 @@ fn push_html_text(lines: &mut Vec<Vec<StyledHtmlSpan>>, text: &str, style: &Pars
 
     for (line_idx, part) in decoded.split('\n').enumerate() {
         if line_idx > 0 {
-            push_newline(lines);
+            push_text_newline(lines, style);
         }
         if lines.len() == 1 && lines[0].is_empty() && part.trim().is_empty() {
             continue;
@@ -827,9 +903,26 @@ fn push_html_text(lines: &mut Vec<Vec<StyledHtmlSpan>>, text: &str, style: &Pars
                     font_weight: style.font_weight,
                     font_style: style.font_style,
                     background_color: style.background_color,
+                    code_background: style.code_background,
                 });
         }
     }
+}
+
+fn push_text_newline(lines: &mut Vec<Vec<StyledHtmlSpan>>, style: &ParsedInlineStyle) {
+    if let (Some(bg), Some(line)) = (style.code_background, lines.last_mut()) {
+        if line.is_empty() {
+            line.push(StyledHtmlSpan {
+                text: String::new(),
+                color: None,
+                font_weight: None,
+                font_style: None,
+                background_color: None,
+                code_background: Some(bg),
+            });
+        }
+    }
+    push_newline(lines);
 }
 
 fn push_newline(lines: &mut Vec<Vec<StyledHtmlSpan>>) {
@@ -855,12 +948,38 @@ fn trim_empty_styled_lines(lines: &mut Vec<Vec<StyledHtmlSpan>>) {
 }
 
 fn decode_html_text(text: &str) -> String {
-    text.replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
+    let mut parts = text.split('&');
+    let mut out = String::with_capacity(text.len());
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        if let Some((entity, tail)) = part.split_once(';') {
+            let decoded = match entity {
+                "nbsp" => Some(' '),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "amp" => Some('&'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ => entity.strip_prefix('#').and_then(|digits| {
+                    digits
+                        .strip_prefix(['x', 'X'])
+                        .map_or_else(
+                            || digits.parse().ok(),
+                            |hex| u32::from_str_radix(hex, 16).ok(),
+                        )
+                        .and_then(char::from_u32)
+                }),
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                out.push_str(tail);
+                continue;
+            }
+        }
+        out.push('&');
+        out.push_str(part);
+    }
+    out
 }
 
 /// Parsed inline CSS properties from an HTML tag's style attribute,
@@ -871,6 +990,7 @@ pub struct ParsedInlineStyle {
     font_weight: Option<FontWeight>,
     font_style: Option<FontStyle>,
     background_color: Option<Rgba>,
+    code_background: Option<Rgba>,
 }
 
 impl ParsedInlineStyle {
@@ -977,6 +1097,7 @@ fn semantic_tag_defaults(tag_name: &str) -> ParsedInlineStyle {
             _ => None,
         },
         background_color: None,
+        code_background: None,
     }
 }
 
@@ -1006,6 +1127,7 @@ fn merge_rule_style(base: &ParsedInlineStyle, over: &ParsedInlineStyle) -> Parse
         font_weight: over.font_weight.or(base.font_weight),
         font_style: over.font_style.or(base.font_style),
         background_color: over.background_color.or(base.background_color),
+        code_background: base.code_background,
     }
 }
 
@@ -1358,6 +1480,35 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0][0].text, "Marked");
         assert_eq!(lines[0][0].background_color, Some(rgb(0xFFFF00)));
+        assert_eq!(lines[0][0].code_background, None);
+    }
+
+    #[test]
+    fn code_background_survives_wrap_rows_and_search_highlighting() {
+        let html = r#"<pre style="background:#20242c"><span style="color:red">&lt;svg</span><br><br><span style="color:green">xmlns</span></pre>"#;
+        let lines = parse_styled_html_lines_full(html).unwrap();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1][0].text.is_empty());
+        let block = Some(rgb(0x20242c));
+        assert!(lines
+            .iter()
+            .flatten()
+            .all(|span| span.code_background == block));
+
+        let lines = highlight_styled_html_lines(lines, &["xmlns".into()], rgb(0xffff00), rgb(0));
+        assert_eq!(lines[2][0].background_color, Some(rgb(0xffff00)));
+        assert_eq!(lines[2][0].code_background, block);
+    }
+
+    #[test]
+    fn copied_markup_fragments_keep_a_shared_background_and_decode_entities_once() {
+        let html = r#"<span style="color:red;background:#20242c">&lt;svg</span><br><span style="color:green;background:#20242c">&#160;&#xA0;&amp;#160;</span>"#;
+        let lines = parse_styled_html_lines_full(html).unwrap();
+        assert_eq!(lines[1][0].text, "\u{a0}\u{a0}&#160;");
+        assert!(lines
+            .iter()
+            .flatten()
+            .all(|span| span.code_background == Some(rgb(0x20242c))));
     }
 
     #[test]
